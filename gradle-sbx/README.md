@@ -30,10 +30,25 @@ Approve the credential request on first run (recorded in
 `~/.config/sbx/credentials.yaml`). Unattended/`--detach` runs don't prompt, so
 run once interactively first.
 
+## Configuration
+
+| Arg | Default | Meaning |
+|---|---|---|
+| `artifactoryUrl` | none (required) | Artifactory Maven (virtual) repository URL used for the init script |
+
+```sh
+sbx create --name my-sbx <WORKLOAD> . --kit ./gradle-sbx --kit-arg gradle-sbx.artifactoryUrl=https://artifactory.example.com/artifactory/java-virtual
+```
+
+This arg only changes the repository URL. The network-policy allow rule and the
+credential injection domain come from `artifactory-sbx`, so a different host has
+to be allowed and injected there too. The file is generated at sandbox creation and
+an existing file is kept, so create a new sandbox to pick up a changed URL.
+
 ## What it does
 
 - `credential@1` service `gradle-artifactory`: the proxy sets
-  `Authorization: Basic <secret>` on requests to `artifactory.tools.devrtb.com`.
+  `Authorization: Basic <secret>` on requests to your Artifactory host.
   `GRADLE_ARTIFACTORY_AUTH` in the sandbox holds only a sentinel.
 - `network-policy@2`: allows that host, plus `services.gradle.org` and
   `downloads.gradle.org` for the wrapper's distribution download.

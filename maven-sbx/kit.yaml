@@ -5,6 +5,15 @@ displayName: Maven Artifactory
 description: >-
   Maven settings.xml for the Artifactory java-virtual repository.
 
+args:
+  artifactoryUrl:
+    pattern: '^https?://[A-Za-z0-9._:-]+(/[A-Za-z0-9._/-]*)?$'
+    description: >-
+      Required. URL of the Artifactory Maven repository (virtual repo) used for
+      dependencies, snapshots and plugins. Its host must be allowed by the
+      network policy and have a credential injected (see artifactory-sbx).
+    env: MAVEN_ARTIFACTORY_URL
+
 capabilities:
   # The ~/.m2/settings.xml, minus <servers>: the proxy adds the Authorization
   # header to every request for the Artifactory host, so Maven needs no
@@ -36,6 +45,66 @@ capabilities:
             fi
           user: "0"
           description: Export MAVEN_OPTS with the sbx truststore in /etc/sandbox-persistent.sh
+        # settings.xml is generated here (not via `files`) so the repository URL
+        # can come from the artifactoryUrl arg. Existing files are kept, as with
+        # `overwrite: false`. The arg pattern excludes quotes, <, > and &, so the
+        # value is safe to splice into XML.
+        - command: |
+            set -e
+            [ -n "${MAVEN_ARTIFACTORY_URL}" ] || { echo "maven-sbx kit: artifactoryUrl arg is required" >&2; exit 1; }
+            f=/home/agent/.m2/settings.xml
+            [ -e "$f" ] && exit 0
+            mkdir -p /home/agent/.m2
+            cat > "$f" <<EOF
+            <?xml version="1.0" encoding="UTF-8"?>
+            <settings xmlns="http://maven.apache.org/SETTINGS/1.2.0"
+                      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                      xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.2.0 http://maven.apache.org/xsd/settings-1.2.0.xsd">
+              <proxies>
+                <proxy><id>sbx-https</id><active>true</active><protocol>https</protocol><host>gateway.docker.internal</host><port>3128</port><nonProxyHosts>localhost|127.0.0.1</nonProxyHosts></proxy>
+                <proxy><id>sbx-http</id><active>true</active><protocol>http</protocol><host>gateway.docker.internal</host><port>3128</port><nonProxyHosts>localhost|127.0.0.1</nonProxyHosts></proxy>
+              </proxies>
+              <profiles>
+                <profile>
+                  <id>artifactory</id>
+                  <repositories>
+                    <repository>
+                      <id>central</id>
+                      <name>java-virtual</name>
+                      <url>${MAVEN_ARTIFACTORY_URL}</url>
+                      <snapshots><enabled>false</enabled></snapshots>
+                    </repository>
+                    <repository>
+                      <id>snapshots</id>
+                      <name>java-virtual</name>
+                      <url>${MAVEN_ARTIFACTORY_URL}</url>
+                      <snapshots />
+                    </repository>
+                  </repositories>
+                  <pluginRepositories>
+                    <pluginRepository>
+                      <id>central</id>
+                      <name>java-virtual</name>
+                      <url>${MAVEN_ARTIFACTORY_URL}</url>
+                      <snapshots><enabled>false</enabled></snapshots>
+                    </pluginRepository>
+                    <pluginRepository>
+                      <id>snapshots</id>
+                      <name>java-virtual</name>
+                      <url>${MAVEN_ARTIFACTORY_URL}</url>
+                      <snapshots />
+                    </pluginRepository>
+                  </pluginRepositories>
+                </profile>
+              </profiles>
+              <activeProfiles>
+                <activeProfile>artifactory</activeProfile>
+              </activeProfiles>
+            </settings>
+            EOF
+          user: agent
+          env: [MAVEN_ARTIFACTORY_URL]
+          description: Write Maven settings pointing at the configured Artifactory repository
       startup:
         # The proxy CA is generated per sandbox, so the store is rebuilt from
         # the system bundle (which already contains that CA, which is why curl
@@ -57,53 +126,3 @@ capabilities:
           user: agent
           background: false
           description: Build a JDK truststore (system roots + sbx proxy CA) at ~/.m2/sbx-truststore.p12
-      files:
-        - path: /home/agent/.m2/settings.xml
-          overwrite: false
-          description: Maven settings pointing at Artifactory
-          content: |
-            <?xml version="1.0" encoding="UTF-8"?>
-            <settings xmlns="http://maven.apache.org/SETTINGS/1.2.0"
-                      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-                      xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.2.0 http://maven.apache.org/xsd/settings-1.2.0.xsd">
-              <proxies>
-                <proxy><id>sbx-https</id><active>true</active><protocol>https</protocol><host>gateway.docker.internal</host><port>3128</port><nonProxyHosts>localhost|127.0.0.1</nonProxyHosts></proxy>
-                <proxy><id>sbx-http</id><active>true</active><protocol>http</protocol><host>gateway.docker.internal</host><port>3128</port><nonProxyHosts>localhost|127.0.0.1</nonProxyHosts></proxy>
-              </proxies>
-              <profiles>
-                <profile>
-                  <id>artifactory</id>
-                  <repositories>
-                    <repository>
-                      <id>central</id>
-                      <name>java-virtual</name>
-                      <url>https://artifactory.tools.devrtb.com:443/artifactory/java-virtual</url>
-                      <snapshots><enabled>false</enabled></snapshots>
-                    </repository>
-                    <repository>
-                      <id>snapshots</id>
-                      <name>java-virtual</name>
-                      <url>https://artifactory.tools.devrtb.com:443/artifactory/java-virtual</url>
-                      <snapshots />
-                    </repository>
-                  </repositories>
-                  <pluginRepositories>
-                    <pluginRepository>
-                      <id>central</id>
-                      <name>java-virtual</name>
-                      <url>https://artifactory.tools.devrtb.com:443/artifactory/java-virtual</url>
-                      <snapshots><enabled>false</enabled></snapshots>
-                    </pluginRepository>
-                    <pluginRepository>
-                      <id>snapshots</id>
-                      <name>java-virtual</name>
-                      <url>https://artifactory.tools.devrtb.com:443/artifactory/java-virtual</url>
-                      <snapshots />
-                    </pluginRepository>
-                  </pluginRepositories>
-                </profile>
-              </profiles>
-              <activeProfiles>
-                <activeProfile>artifactory</activeProfile>
-              </activeProfiles>
-            </settings>

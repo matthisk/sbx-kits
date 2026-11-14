@@ -30,10 +30,25 @@ Approve the credential request on first run (recorded in
 `~/.config/sbx/credentials.yaml`). Unattended/`--detach` runs don't prompt, so
 run once interactively first.
 
+## Configuration
+
+| Arg | Default | Meaning |
+|---|---|---|
+| `artifactoryUrl` | none (required) | Artifactory Maven (virtual) repository URL used for `settings.xml` |
+
+```sh
+sbx create --name my-sbx <WORKLOAD> . --kit ./maven-sbx --kit-arg maven-sbx.artifactoryUrl=https://artifactory.example.com/artifactory/java-virtual
+```
+
+This arg only changes the repository URL. The network-policy allow rule and the
+credential injection domain come from `artifactory-sbx`, so a different host has
+to be allowed and injected there too. The file is generated at sandbox creation and
+an existing file is kept, so create a new sandbox to pick up a changed URL.
+
 ## What it does
 
 - `credential@1` service `maven-artifactory`: the proxy sets
-  `Authorization: Basic <secret>` on requests to `artifactory.tools.devrtb.com`.
+  `Authorization: Basic <secret>` on requests to your Artifactory host.
   `MAVEN_ARTIFACTORY_AUTH` in the sandbox holds only a sentinel.
 - `network-policy@2`: allows that host.
 - `lifecycle@1` file: writes `/home/agent/.m2/settings.xml` (repos, plugin repos,

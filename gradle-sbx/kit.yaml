@@ -6,6 +6,16 @@ description: >-
   Gradle init script and gradle.properties for the Artifactory java-virtual
   repository.
 
+args:
+  artifactoryUrl:
+    pattern: '^https?://[A-Za-z0-9._:-]+(/[A-Za-z0-9._/-]*)?$'
+    description: >-
+      Required. URL of the Artifactory Maven repository (virtual repo) that the init
+      script adds to Gradle's plugin and dependency repositories. Its host must
+      be allowed by the network policy and have a credential injected (see
+      artifactory-sbx).
+    env: GRADLE_ARTIFACTORY_URL
+
 capabilities:
   # Credential access and network access are separate grants.
   # services.gradle.org / downloads.gradle.org are for the Gradle wrapper's
@@ -19,6 +29,44 @@ capabilities:
 
   - type: com.docker.sandbox/lifecycle@1
     config:
+      install:
+        # Generated here so the URL comes from the artifactoryUrl arg. Existing
+        # files are kept. The arg pattern excludes quotes and backslashes, so
+        # the value is safe inside a Groovy string.
+        - command: |
+            set -e
+            [ -n "${GRADLE_ARTIFACTORY_URL}" ] || { echo "gradle-sbx kit: artifactoryUrl arg is required" >&2; exit 1; }
+            d=/home/agent/.gradle/init.d
+            f=$d/sbx-artifactory.gradle
+            [ -e "$f" ] && exit 0
+            mkdir -p "$d"
+            cat > "$f" <<EOF
+            // Written by the gradle-artifactory sbx kit. No credentials: the sbx
+            // proxy injects them for the Artifactory host.
+            def sbxUrl = '${GRADLE_ARTIFACTORY_URL}'
+            def sbxRepo = { repos -> repos.maven { name = 'sbxArtifactory'; url = sbxUrl } }
+            beforeSettings { s ->
+              sbxRepo(s.buildscript.repositories)
+              sbxRepo(s.pluginManagement.repositories)
+            }
+            settingsEvaluated { s ->
+              if (org.gradle.util.GradleVersion.current() >= org.gradle.util.GradleVersion.version('6.8')) {
+                sbxRepo(s.dependencyResolutionManagement.repositories)
+              }
+            }
+            allprojects { p ->
+              sbxRepo(p.buildscript.repositories)
+              // FAIL_ON_PROJECT_REPOS builds reject project repositories.
+              def mode = null
+              try { mode = p.gradle.settings.dependencyResolutionManagement.repositoriesMode.get().toString() } catch (Throwable ignored) { }
+              if (mode == null || mode == 'PREFER_PROJECT') {
+                sbxRepo(p.repositories)
+              }
+            }
+            EOF
+          user: agent
+          env: [GRADLE_ARTIFACTORY_URL]
+          description: Write the Gradle init script that adds the Artifactory repository
       startup:
         # The proxy CA is generated per sandbox, so the store is rebuilt from
         # the system bundle (which already contains that CA, which is why curl
